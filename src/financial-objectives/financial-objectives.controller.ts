@@ -17,7 +17,7 @@ import { SYSTEM_CATEGORIES } from '../categories/system-categories.constant';
 import { parseDateInput } from '../common/date.util';
 import {
   addCycles,
-  getBillingCycleStart,
+  getBillingCycleCut,
   getCurrentBillingPeriod,
 } from './billing-cycle.util';
 import { FinancialObjectivesService } from './financial-objectives.service';
@@ -188,13 +188,13 @@ export class FinancialObjectivesController {
     const results: {
       debtId: string;
       monthlySpending: number;
-      periodStart: Date;
-      periodEnd: Date;
+      periodStart: string;
+      periodEnd: string;
     }[] = [];
 
     for (const debt of debts) {
       const statementDay = debt.statementDay ?? 1;
-      const { periodStart, periodEnd } = getCurrentBillingPeriod(
+      const { cycleCut, periodStart, periodEnd } = getCurrentBillingPeriod(
         statementDay,
         now,
       );
@@ -208,20 +208,17 @@ export class FinancialObjectivesController {
         const purchaseDate = entry.purchaseDate
           ? new Date(entry.purchaseDate)
           : new Date(entry.createdAt);
-        const firstCycleStart = getBillingCycleStart(
-          purchaseDate,
-          statementDay,
-        );
+        const firstCycleCut = getBillingCycleCut(purchaseDate, statementDay);
 
         if (installments === 1) {
-          if (firstCycleStart.getTime() === periodStart.getTime()) {
+          if (firstCycleCut.getTime() === cycleCut.getTime()) {
             monthlySpending += Number(entry.amount);
           }
         } else {
           const portion = Number(entry.amount) / installments;
           for (let m = 0; m < installments; m++) {
-            const cycleStart = addCycles(firstCycleStart, m, statementDay);
-            if (cycleStart.getTime() === periodStart.getTime()) {
+            const cut = addCycles(firstCycleCut, m, statementDay);
+            if (cut.getTime() === cycleCut.getTime()) {
               monthlySpending += portion;
             }
           }

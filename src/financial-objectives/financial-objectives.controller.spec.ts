@@ -152,7 +152,11 @@ describe('FinancialObjectivesController', () => {
       expect(objectives.applyEntry).toHaveBeenCalledWith(
         expect.objectContaining({
           entryType: 'WITHDRAW',
-          linkedTransaction: { type: 'EXPENSE', category: 'Telcel', note: 'Cuenta: Mercado Pago' },
+          linkedTransaction: {
+            type: 'EXPENSE',
+            category: 'Telcel',
+            note: 'Cuenta: Mercado Pago',
+          },
         }),
       );
     });
@@ -201,10 +205,19 @@ describe('FinancialObjectivesController', () => {
   });
 
   describe('getMonthlySpending', () => {
-    it('sums INCREASE entries falling in the current billing cycle for each debt', async () => {
-      const now = new Date();
-      const statementDay = now.getDate();
+    // Nov 30, 2026 at noon in Tijuana; card cuts on the 20th → cycle Nov 21 – Dec 20.
+    const now = new Date('2026-11-30T20:00:00Z');
+    const statementDay = 20;
 
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(now);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('sums INCREASE entries falling in the current billing cycle for each debt', async () => {
       objectives.findAllAny.mockResolvedValue([
         {
           id: 'debt1',
@@ -229,9 +242,6 @@ describe('FinancialObjectivesController', () => {
     });
 
     it('splits an installment purchase evenly across its cycles', async () => {
-      const now = new Date();
-      const statementDay = now.getDate();
-
       objectives.findAllAny.mockResolvedValue([
         {
           id: 'debt1',
@@ -248,6 +258,50 @@ describe('FinancialObjectivesController', () => {
 
       expect(result).toEqual([
         expect.objectContaining({ debtId: 'debt1', monthlySpending: 100 }),
+      ]);
+    });
+
+    it('reports the period as day-after-cut through cut day, as plain dates', async () => {
+      objectives.findAllAny.mockResolvedValue([
+        { id: 'debt1', type: 'DEBT_PAYOFF', statementDay, createdAt: now },
+      ]);
+      objectives.getEntries.mockResolvedValue([]);
+
+      const result = await controller.getMonthlySpending(req);
+
+      expect(result).toEqual([
+        expect.objectContaining({
+          periodStart: '2026-11-21',
+          periodEnd: '2026-12-20',
+        }),
+      ]);
+    });
+
+    it('leaves a purchase made on the cut day out of the following cycle', async () => {
+      objectives.findAllAny.mockResolvedValue([
+        { id: 'debt1', type: 'DEBT_PAYOFF', statementDay, createdAt: now },
+      ]);
+      const cutDay = new Date('2026-11-21T02:00:00Z'); // Nov 20, 6pm Tijuana
+      const dayAfter = new Date('2026-11-21T17:00:00Z'); // Nov 21, 9am Tijuana
+      objectives.getEntries.mockResolvedValue([
+        {
+          amount: 500,
+          installments: 1,
+          purchaseDate: cutDay,
+          createdAt: cutDay,
+        },
+        {
+          amount: 80,
+          installments: 1,
+          purchaseDate: dayAfter,
+          createdAt: dayAfter,
+        },
+      ]);
+
+      const result = await controller.getMonthlySpending(req);
+
+      expect(result).toEqual([
+        expect.objectContaining({ monthlySpending: 80 }),
       ]);
     });
   });
