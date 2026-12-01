@@ -338,7 +338,11 @@ describe('TransactionsService - linked transaction sync', () => {
         data: { currentAmount: { increment: 25 } },
       });
       expect(prisma.objectiveEntry.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({ objectiveId: 'bbva', amount: 30, type: 'INCREASE' }),
+        data: expect.objectContaining({
+          objectiveId: 'bbva',
+          amount: 30,
+          type: 'INCREASE',
+        }),
       });
       expect(prisma.financialObjective.update).toHaveBeenCalledWith({
         where: { id: 'bbva' },

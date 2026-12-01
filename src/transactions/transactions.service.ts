@@ -191,7 +191,8 @@ export class TransactionsService {
           where: { id: dto.paidWith, userId },
           select: { id: true, type: true },
         });
-        if (!target) throw new NotFoundException('Tarjeta o cuenta no encontrada');
+        if (!target)
+          throw new NotFoundException('Tarjeta o cuenta no encontrada');
       }
     }
 
@@ -228,7 +229,9 @@ export class TransactionsService {
             where: { id: target.id },
             data: {
               currentAmount: { increment: sign * amount },
-              ...(type === 'INCREASE' && { targetAmount: { increment: amount } }),
+              ...(type === 'INCREASE' && {
+                targetAmount: { increment: amount },
+              }),
             },
           });
         }
