@@ -61,6 +61,7 @@ model FinancialObjective {
   nextPayment      Decimal? // DEBT_PAYOFF: próximo pago capturado a mano (proyección)
   interestRate     Float? // SAVING_GOAL usado como cuenta: rendimiento anual en %
   balanceDate      DateTime? // SAVING_GOAL usado como cuenta: fecha del último "Actualizar saldo"
+  creditLimit      Decimal? // DEBT_PAYOFF: límite de crédito, para comparar el disponible con el banco
   createdAt        DateTime               @default(now())
 
   user      User                        @relation(fields: [userId], references: [id])

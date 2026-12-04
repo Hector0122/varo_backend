@@ -22,6 +22,7 @@ export interface CreateObjectiveInput {
   nextPayment?: number;
   interestRate?: number;
   balanceDate?: Date;
+  creditLimit?: number;
 }
 
 export type UpdateObjectiveInput = Partial<CreateObjectiveInput>;
@@ -40,6 +41,8 @@ export interface ApplyEntryInput {
     note?: string;
   };
   incrementTargetAmount?: boolean;
+  /** Lo que cambia el saldo si no es `amount` (compra a meses con mensualidades ya pagadas). */
+  balanceAmount?: number;
 }
 
 @Injectable()
@@ -131,6 +134,9 @@ export class FinancialObjectivesService {
         ...(data.balanceDate !== undefined && {
           balanceDate: data.balanceDate,
         }),
+        ...(data.creditLimit !== undefined && {
+          creditLimit: data.creditLimit,
+        }),
       },
     });
   }
@@ -169,6 +175,9 @@ export class FinancialObjectivesService {
         ...(data.balanceDate !== undefined && {
           balanceDate: data.balanceDate,
         }),
+        ...(data.creditLimit !== undefined && {
+          creditLimit: data.creditLimit,
+        }),
       },
     });
   }
@@ -199,7 +208,7 @@ export class FinancialObjectivesService {
 
     const date = input.date ?? new Date();
     const sign = objectiveEntrySign(objective.type, input.entryType);
-    const balanceDelta = sign * input.amount;
+    const balanceDelta = sign * (input.balanceAmount ?? input.amount);
 
     return this.prisma.$transaction(async (tx) => {
       let transactionId: string | undefined;

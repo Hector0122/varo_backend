@@ -36,4 +36,10 @@ export class CreateObjectiveEntryDto {
   @IsOptional()
   @IsDateString()
   date?: string;
+
+  /** INCREASE a meses ya empezada: la mensualidad que trae el próximo pago (2 = "voy en la 2 de 4"). */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  currentInstallment?: number;
 }

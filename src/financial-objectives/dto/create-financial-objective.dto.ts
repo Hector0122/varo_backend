@@ -56,4 +56,10 @@ export class CreateFinancialObjectiveDto {
   @IsOptional()
   @IsDateString()
   balanceDate?: string;
+
+  /** DEBT_PAYOFF: límite de crédito de la tarjeta. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  creditLimit?: number;
 }

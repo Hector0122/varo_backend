@@ -186,6 +186,49 @@ describe('FinancialObjectivesController', () => {
       );
     });
 
+    describe('INCREASE a meses ya empezada', () => {
+      beforeEach(() => {
+        // 4 dic 2026, corte 27 y paga el 7: el próximo pago es el del corte 27 nov.
+        jest.useFakeTimers().setSystemTime(new Date('2026-12-04T19:00:00Z'));
+        objectives.findOneAny.mockResolvedValue({
+          id: 'debt1',
+          type: 'DEBT_PAYOFF',
+          name: 'Mercado Pago',
+          statementDay: 27,
+          dueDate: new Date('2026-12-07T00:00:00Z'),
+          currentAmount: 1000,
+        });
+        objectives.getEntries.mockResolvedValue([]);
+        objectives.applyEntry.mockResolvedValue({ id: 'debt1' });
+      });
+      afterEach(() => jest.useRealTimers());
+
+      it('backdates the purchase so the current installment lands on the next payment, and only adds what is left', async () => {
+        await controller.addEntry(req, 'debt1', {
+          type: 'INCREASE',
+          amount: 289,
+          installments: 4,
+          currentInstallment: 2,
+        } as any);
+
+        const call = objectives.applyEntry.mock.calls[0][0];
+        expect(call.date.toISOString()).toBe('2026-10-27T12:00:00.000Z');
+        expect(call.balanceAmount).toBe(216.75);
+        expect(call.amount).toBe(289);
+      });
+
+      it('rejects a current installment beyond the number of months', async () => {
+        await expect(
+          controller.addEntry(req, 'debt1', {
+            type: 'INCREASE',
+            amount: 289,
+            installments: 4,
+            currentInstallment: 5,
+          } as any),
+        ).rejects.toThrow(BadRequestException);
+      });
+    });
+
     it('does not fail the request when forecast recalculation throws', async () => {
       objectives.findOneAny.mockResolvedValue({
         id: 'obj1',
@@ -303,6 +346,18 @@ describe('FinancialObjectivesController', () => {
       expect(result).toEqual([
         expect.objectContaining({ monthlySpending: 80 }),
       ]);
+    });
+  });
+
+  describe('getSchedule', () => {
+    it('rejects objectives that are not debts', async () => {
+      objectives.findOneAny.mockResolvedValue({
+        id: 'g1',
+        type: 'SAVING_GOAL',
+      });
+      await expect(controller.getSchedule(req, 'g1')).rejects.toThrow(
+        BadRequestException,
+      );
     });
   });
 

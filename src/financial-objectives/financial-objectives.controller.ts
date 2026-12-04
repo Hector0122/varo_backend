@@ -20,6 +20,7 @@ import {
   getBillingCycleCut,
   getCurrentBillingPeriod,
 } from './billing-cycle.util';
+import { buildDebtSchedule, splitInstallments } from './debt-schedule';
 import { FinancialObjectivesService } from './financial-objectives.service';
 import { CreateFinancialObjectiveDto } from './dto/create-financial-objective.dto';
 import { UpdateFinancialObjectiveDto } from './dto/update-financial-objective.dto';
@@ -78,6 +79,7 @@ export class FinancialObjectivesController {
       nextPayment: dto.nextPayment,
       interestRate: dto.interestRate,
       balanceDate: dto.balanceDate ? new Date(dto.balanceDate) : undefined,
+      creditLimit: dto.creditLimit,
     });
   }
 
@@ -102,6 +104,7 @@ export class FinancialObjectivesController {
       ...(dto.balanceDate !== undefined && {
         balanceDate: new Date(dto.balanceDate),
       }),
+      creditLimit: dto.creditLimit,
     });
   }
 
@@ -136,7 +139,31 @@ export class FinancialObjectivesController {
       );
     }
 
-    const date = dto.date ? parseDateInput(dto.date) : new Date();
+    let date = dto.date ? parseDateInput(dto.date) : new Date();
+    let balanceAmount: number | undefined;
+    const installments = dto.installments ?? 1;
+    const current = dto.type === 'INCREASE' ? (dto.currentInstallment ?? 1) : 1;
+    if (current > installments) {
+      throw new BadRequestException(
+        'La mensualidad actual no puede ser mayor al número de meses',
+      );
+    }
+    if (current > 1) {
+      // Compra ya empezada: la mensualidad `current` cae en el próximo pago, así que
+      // la primera fue `current - 1` cortes antes; las ya pagadas no suben el saldo.
+      const statementDay = objective.statementDay ?? 1;
+      const { payableCut } = await this.scheduleFor(objective);
+      const firstCut = addCycles(
+        new Date(payableCut),
+        -(current - 1),
+        statementDay,
+      );
+      date = new Date(firstCut.getTime() + 12 * 60 * 60 * 1000);
+      const paid = splitInstallments(dto.amount, installments)
+        .slice(0, current - 1)
+        .reduce((sum, part) => sum + part, 0);
+      balanceAmount = Math.round((dto.amount - paid) * 100) / 100;
+    }
 
     const updated = await this.objectives.applyEntry({
       objectiveId: id,
@@ -144,10 +171,9 @@ export class FinancialObjectivesController {
       amount: dto.amount,
       entryType: dto.type,
       note: dto.note,
-      ...(dto.type === 'INCREASE' && {
-        installments: dto.installments ?? 1,
-      }),
+      ...(dto.type === 'INCREASE' && { installments }),
       date,
+      balanceAmount,
       linkedTransaction: this.buildLinkedTransaction(
         objective,
         dto.type,
@@ -165,6 +191,17 @@ export class FinancialObjectivesController {
   async getEntries(@Req() req: RequestWithUser, @Param('id') id: string) {
     await this.objectives.findOneAny(id, req.user.id);
     return this.objectives.getEntries(id, ALL_ENTRY_TYPES);
+  }
+
+  @Get(':id/schedule')
+  async getSchedule(@Req() req: RequestWithUser, @Param('id') id: string) {
+    const objective = await this.objectives.findOneAny(id, req.user.id);
+    if (objective.type !== 'DEBT_PAYOFF') {
+      throw new BadRequestException(
+        'Solo las deudas tienen calendario de pagos',
+      );
+    }
+    return this.scheduleFor(objective);
   }
 
   @Get(':id/forecast')
@@ -210,19 +247,14 @@ export class FinancialObjectivesController {
           : new Date(entry.createdAt);
         const firstCycleCut = getBillingCycleCut(purchaseDate, statementDay);
 
-        if (installments === 1) {
-          if (firstCycleCut.getTime() === cycleCut.getTime()) {
-            monthlySpending += Number(entry.amount);
-          }
-        } else {
-          const portion = Number(entry.amount) / installments;
-          for (let m = 0; m < installments; m++) {
+        splitInstallments(Number(entry.amount), installments).forEach(
+          (portion, m) => {
             const cut = addCycles(firstCycleCut, m, statementDay);
             if (cut.getTime() === cycleCut.getTime()) {
               monthlySpending += portion;
             }
-          }
-        }
+          },
+        );
       }
 
       results.push({
@@ -234,6 +266,32 @@ export class FinancialObjectivesController {
     }
 
     return results;
+  }
+
+  private async scheduleFor(debt: {
+    id: string;
+    statementDay: number | null;
+    dueDate: Date | null;
+    currentAmount: unknown;
+  }) {
+    const entries = await this.objectives.getEntries(debt.id, [
+      'INCREASE',
+      'PAYMENT',
+    ]);
+    return buildDebtSchedule({
+      statementDay: debt.statementDay ?? 1,
+      dueDate: debt.dueDate,
+      currentAmount: Number(debt.currentAmount),
+      entries: entries.map((e) => ({
+        id: e.id,
+        type: e.type,
+        amount: Number(e.amount),
+        installments: e.installments ?? 1,
+        purchaseDate: e.purchaseDate ?? e.createdAt,
+        note: e.note,
+      })),
+      now: new Date(),
+    });
   }
 
   private buildLinkedTransaction(
